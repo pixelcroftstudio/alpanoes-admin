@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Alpanoes seller dashboard
 
-## Getting Started
+Admin website for Alpanoes. The shop owner signs in to see new orders, update
+their status with courier and tracking number, message customers on WhatsApp,
+and manage stock, prices and listings. It shares one database with the customer
+store ([alpanoes-store](https://github.com/pixelcroftstudio/alpanoes-store)), so
+orders placed there appear here within 15 seconds.
 
-First, run the development server:
+Built with Next.js 16 and Upstash Redis.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Login
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+This is a demo login: one username and password from environment variables.
+With nothing set, it uses the demo login in `.env.example` and shows it on the
+sign-in page. Set `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` before using it for
+real. The session is a signed, HTTP-only cookie checked in `proxy.ts`.
 
 ## Deploy on Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Import this repository in Vercel.
+2. **Storage → Connect Database** and pick the **same Upstash Redis database**
+   used by the store project.
+3. Under **Settings → Environment Variables**, add `NEXT_PUBLIC_STORE_URL` (the
+   store's address). Optionally add `ADMIN_USERNAME`, `ADMIN_PASSWORD` and
+   `ADMIN_SESSION_SECRET`.
+4. Redeploy.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Run locally
+
+```bash
+npm install
+npm run dev -- --port 3001
+```
+
+Without database keys, local data is kept in memory and is not shared with the store.
+
+## Where things are
+
+| Path | What it does |
+|---|---|
+| `components/Dashboard.tsx` | Stats, orders, inventory and add-product screens |
+| `components/LoginForm.tsx` | Sign-in page |
+| `lib/session.ts` | Demo login check and signed session cookie |
+| `lib/db.ts` | Orders, products and stock in Redis (same keys as the store) |
+| `app/api/*` | Login, logout, dashboard data, order and product updates |
+| `proxy.ts` | Sends anyone not signed in to the login page |
