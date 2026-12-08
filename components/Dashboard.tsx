@@ -167,7 +167,7 @@ export default function Dashboard({ storeUrl }: { storeUrl?: string }) {
               <div className="empty">{orders.length ? "Nothing here." : "No orders yet. Orders placed on the store show up here within 15 seconds."}</div>
             )}
             {orders.filter(o => FILTERS[filter].statuses.includes(o.status)).map(o => (
-              <OrderCard key={`${o.id}:${o.status}:${o.courier}:${o.tracking}`} o={o} onPatch={p => patchOrder(o.id, p)} />
+              <OrderCard key={o.id} o={o} onPatch={p => patchOrder(o.id, p)} />
             ))}
           </section>
         )}
@@ -223,13 +223,14 @@ function OrderCard({ o, onPatch }: { o: Order; onPatch: (p: Partial<Pick<Order, 
         </div>
         <div className="order-ctrl">
           <h4>Update</h4>
-          <select aria-label={`Status of ${o.id}`} defaultValue={o.status} onChange={e => onPatch({ status: e.target.value as OrderStatus })}>
+          <select aria-label={`Status of ${o.id}`} value={o.status} onChange={e => onPatch({ status: e.target.value as OrderStatus })}>
             {ALL_STATUSES.map(s => <option key={s}>{s}</option>)}
           </select>
+          {/* Each box is keyed by its own saved value, so saving one never resets the other while you type. */}
           <div className="row">
-            <input aria-label="Courier" placeholder="Courier (e.g. DTDC)" defaultValue={o.courier}
+            <input key={`c:${o.courier}`} aria-label="Courier" placeholder="Courier (e.g. DTDC)" defaultValue={o.courier}
               onBlur={e => { if (e.target.value.trim() !== o.courier) onPatch({ courier: e.target.value }); }} />
-            <input aria-label="Tracking number" placeholder="Tracking no." defaultValue={o.tracking}
+            <input key={`t:${o.tracking}`} aria-label="Tracking number" placeholder="Tracking no." defaultValue={o.tracking}
               onBlur={e => { if (e.target.value.trim() !== o.tracking) onPatch({ tracking: e.target.value }); }} />
           </div>
           <a className="btn wa small" target="_blank" rel="noopener" href={waLink(statusMessage(o), "91" + c.phone)}>

@@ -82,33 +82,55 @@ export async function listOrders(): Promise<Order[]> {
 const ALL_STATUSES: OrderStatus[] = ["New", "Confirmed", "Packed", "Shipped", "Delivered", "Cancelled"];
 export type OrderPatch = { status?: OrderStatus; courier?: string; tracking?: string };
 
+// Merges the changed fields into the stored order inside Redis, in one step,
+// so two quick edits (say courier, then tracking) can't overwrite each other.
+// Returns [previous status, updated order JSON], or nil if there's no such order.
+const MERGE_ORDER = `
+local raw = redis.call('HGET', KEYS[1], ARGV[1])
+if not raw then return nil end
+local order = cjson.decode(raw)
+local prev = order.status
+for k, v in pairs(cjson.decode(ARGV[2])) do order[k] = v end
+local out = cjson.encode(order)
+redis.call('HSET', KEYS[1], ARGV[1], out)
+return {prev, out}`;
+
 export async function updateOrder(id: string, patch: OrderPatch): Promise<Order> {
   await connection();
   if (patch.status && !ALL_STATUSES.includes(patch.status)) throw new AdminError("Unknown status.");
-  const clean = (s?: string) => (s === undefined ? undefined : String(s).trim().slice(0, 60));
+  const clean = (s: string) => String(s).trim().slice(0, 60);
+  const changes: Partial<Order> = {};
+  if (patch.status) changes.status = patch.status;
+  if (patch.courier !== undefined) changes.courier = clean(patch.courier);
+  if (patch.tracking !== undefined) changes.tracking = clean(patch.tracking);
 
-  const current = useMemory ? memory().orders.get(id) : await db().hget(K.orders, id).then(v => (v ? parse<Order>(v) : undefined));
-  if (!current) throw new AdminError("Order not found.", 404);
-  const next: Order = {
-    ...current,
-    ...(patch.status ? { status: patch.status } : {}),
-    ...(patch.courier !== undefined ? { courier: clean(patch.courier)! } : {}),
-    ...(patch.tracking !== undefined ? { tracking: clean(patch.tracking)! } : {}),
-  };
+  let prevStatus: OrderStatus;
+  let next: Order;
+  if (useMemory) {
+    const current = memory().orders.get(id);
+    if (!current) throw new AdminError("Order not found.", 404);
+    prevStatus = current.status;
+    next = { ...current, ...changes };
+    memory().orders.set(id, next);
+  } else {
+    const res = await db().eval<[string, string], [string, string] | null>(MERGE_ORDER, [K.orders], [id, JSON.stringify(changes)]);
+    if (!res) throw new AdminError("Order not found.", 404);
+    prevStatus = res[0] as OrderStatus;
+    next = parse<Order>(res[1]);
+  }
 
   // Cancelling puts the items back in stock; un-cancelling takes them out again.
-  const wasCancelled = current.status === "Cancelled";
+  const wasCancelled = prevStatus === "Cancelled";
   const isCancelled = next.status === "Cancelled";
   const sign = wasCancelled === isCancelled ? 0 : isCancelled ? 1 : -1;
-
-  if (useMemory) {
-    if (sign) next.items.forEach(i => { const p = memory().products.get(i.id); if (p) p.stock = Math.max(0, p.stock + sign * i.qty); });
-    memory().orders.set(id, next);
-    return next;
+  if (sign) {
+    if (useMemory) {
+      next.items.forEach(i => { const p = memory().products.get(i.id); if (p) p.stock = Math.max(0, p.stock + sign * i.qty); });
+    } else {
+      const r = db();
+      await Promise.all(next.items.map(i => r.hincrby(K.stock, i.id, sign * i.qty)));
+    }
   }
-  const r = db();
-  if (sign) await Promise.all(next.items.map(i => r.hincrby(K.stock, i.id, sign * i.qty)));
-  await r.hset(K.orders, { [id]: JSON.stringify(next) });
   return next;
 }
 
